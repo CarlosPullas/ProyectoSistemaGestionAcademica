@@ -1,0 +1,40 @@
+#!/bin/bash
+
+set -u
+
+ENV_FILE=/root/.env
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "ERROR: ejecuta este script como root."
+    echo "Ejemplo:"
+    echo "  su -"
+    echo "  /root/demo_ver_reporte.sh"
+    exit 1
+fi
+
+if [ ! -f "$ENV_FILE" ]; then
+    echo "ERROR: no existe $ENV_FILE"
+    exit 1
+fi
+
+set -a
+. "$ENV_FILE"
+set +a
+
+/opt/mssql-tools18/bin/sqlcmd -S "$SQLSERVER_HOST" -U "$SQLSERVER_USER" -P "$SQLSERVER_PASSWORD" -C -Q "
+USE $SQLSERVER_DATABASE;
+
+SELECT COUNT(*) AS total_reportes FROM reporte_academico;
+
+SELECT
+    periodo,
+    id_estudiante,
+    estudiante,
+    asignatura,
+    docente,
+    nota_final,
+    estado
+FROM reporte_academico
+ORDER BY id_reporte;
+"
+

@@ -1,2 +1,13 @@
-# ProyectoSistemaGestionAcademica
-ProyectoSistemaGestionAcademica
+MARIADB_HOST=localhost
+MARIADB_USER=usuario_mariadb
+MARIADB_PASSWORD=CAMBIAR_AQUI
+MARIADB_DATABASE=academico_maestros
+
+ORACLE_USER=usuario_oracle
+ORACLE_PASSWORD=CAMBIAR_AQUI
+ORACLE_DSN=//localhost:1521/orclpdb.lab.local.oracle
+
+SQLSERVER_HOST=localhost
+SQLSERVER_DATABASE=academico_reportes
+SQLSERVER_USER=usuario_sqlserver
+SQLSERVER_PASSWORD=CAMBIAR_AQUI

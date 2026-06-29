@@ -1,0 +1,320 @@
+# Plataforma Academica ETL
+
+Proyecto academico para simular, integrar y reportar informacion usando tres motores de base de datos:
+
+- MariaDB para datos maestros.
+- Oracle Database para datos transaccionales academicos.
+- SQL Server para la tabla final de reportes.
+
+El proyecto incluye scripts de carga masiva con Faker, un proceso ETL y wrappers de ejecucion para la VM.
+
+## Arquitectura
+
+```text
+                     +----------------+
+                     |     Faker      |
+                     | carga masiva   |
+                     +-------+--------+
+                             |
+              +--------------+--------------+
+              |                             |
+              v                             v
+  +-----------------------+     +-----------------------+
+  |        MariaDB        |     |        Oracle         |
+  | academico_maestros    |     | schema ACADEMICO      |
+  |                       |     |                       |
+  | - estudiantes         |     | - matriculas          |
+  | - docentes            |     | - calificaciones      |
+  | - asignaturas         |     |                       |
+  +-----------+-----------+     +-----------+-----------+
+              |                             |
+              +-------------+---------------+
+                            |
+                            v
+                  +-------------------+
+                  |        ETL        |
+                  | etl_academico.py  |
+                  +---------+---------+
+                            |
+                            v
+                  +-------------------+
+                  |    SQL Server     |
+                  | academico_reportes|
+                  | reporte_academico |
+                  +---------+---------+
+                            |
+                            v
+                  Dashboard / analisis
+```
+
+## Flujo de datos
+
+1. `run_faker_limpio.sh` ejecuta la carga masiva.
+2. `generar_faker_limpio.py` limpia y vuelve a crear datos de prueba.
+3. MariaDB recibe estudiantes, docentes y asignaturas.
+4. Oracle recibe matriculas y calificaciones.
+5. `run_etl.sh` ejecuta el ETL.
+6. `etl_academico.py` cruza Oracle con MariaDB.
+7. SQL Server recibe la tabla final `reporte_academico`.
+8. El dashboard o herramienta de analisis debe consumir SQL Server.
+
+## Archivos del proyecto
+
+| Archivo | Descripcion |
+| --- | --- |
+| `etl_academico.py` | ETL principal. Lee Oracle y MariaDB, transforma los datos y carga SQL Server. |
+| `generar_faker_limpio.py` | Carga masiva recomendada. Limpia tablas y genera datos con IDs controlados. |
+| `generar_faker.py` | Variante de carga masiva usando `DELETE` y autoincrementales. |
+| `run_etl.sh` | Wrapper para ejecutar el ETL con el entorno Oracle configurado. |
+| `run_faker_limpio.sh` | Wrapper recomendado para ejecutar la carga masiva limpia. |
+| `run_faker.sh` | Wrapper para ejecutar la variante alternativa del Faker. |
+| `iniciar_plataforma.sh` | Verifica/inicia servicios, abre Oracle PDB, ejecuta ETL y valida SQL Server. |
+| `preparar_presentacion.sh` | Script recomendado antes de exponer. Levanta servicios, abre Oracle y valida conteos. |
+| `demo_limpiar_bases.sh` | Limpia las tablas academicas para una demostracion manual controlada. |
+| `demo_insertar_caso_manual.sh` | Inserta un estudiante, docente, asignatura, matricula y calificacion de ejemplo. |
+| `demo_ver_reporte.sh` | Consulta en SQL Server el resultado generado por el ETL para la demo manual. |
+| `cron_etl_root.txt` | Ejemplo de programacion cron para ejecutar el ETL automaticamente. |
+| `.env.example` | Plantilla de variables de entorno sin credenciales reales. |
+| `.gitignore` | Evita subir credenciales, logs, cache y archivos temporales. |
+
+## Variables de entorno
+
+Los scripts no contienen credenciales reales. Las leen desde un archivo `.env`.
+
+En la VM de prueba el archivo real se usa en:
+
+```bash
+/root/.env
+```
+
+Ese archivo no debe subirse a Git.
+
+Para crear uno nuevo, copiar la plantilla:
+
+```bash
+cp .env.example /root/.env
+chmod 600 /root/.env
+```
+
+Luego completar los valores reales en `/root/.env`.
+
+## Dependencias Python
+
+Los scripts usan:
+
+```text
+faker
+pymysql
+cx_Oracle
+pyodbc
+python-dotenv
+```
+
+Instalacion ejemplo:
+
+```bash
+pip3 install faker pymysql cx_Oracle pyodbc python-dotenv
+```
+
+Ademas, Oracle Client debe estar disponible en la VM. Los wrappers exportan:
+
+```bash
+ORACLE_HOME=/u01/app/oracle/product/19.0.0/dbhome_1
+LD_LIBRARY_PATH=$ORACLE_HOME/lib
+PATH=$ORACLE_HOME/bin:$PATH
+```
+
+## Comandos principales
+
+Regenerar datos masivos desde cero:
+
+```bash
+/root/run_faker_limpio.sh
+```
+
+Ejecutar ETL:
+
+```bash
+/root/run_etl.sh
+```
+
+Levantar/verificar plataforma completa:
+
+```bash
+/root/iniciar_plataforma.sh
+```
+
+Nota: `iniciar_plataforma.sh` tambien ejecuta el ETL.
+
+Preparar la VM antes de la presentacion:
+
+```bash
+/root/preparar_presentacion.sh
+```
+
+Este modo no borra datos. Solo levanta servicios y valida que todo este disponible.
+
+Preparar y reconstruir solo la tabla de reportes:
+
+```bash
+/root/preparar_presentacion.sh --etl
+```
+
+Preparar, borrar datos de prueba, regenerar Faker y ejecutar ETL completo:
+
+```bash
+/root/preparar_presentacion.sh --full
+```
+
+Usar `--full` solo si se quiere regenerar toda la data desde cero.
+
+## ETL automatico con cron
+
+El ETL puede ejecutarse automaticamente con cron. En esta VM se recomienda ejecutarlo como `root`, porque los scripts y el archivo real `/root/.env` estan dentro de `/root`.
+
+Programacion recomendada:
+
+```cron
+*/5 * * * * /usr/bin/flock -n /tmp/etl_academico.lock /root/run_etl.sh
+```
+
+Esto ejecuta el ETL cada 5 minutos.
+
+Se usa `flock` para evitar que dos ejecuciones del ETL se crucen si una tarda mas de lo esperado.
+
+Para configurarlo:
+
+```bash
+su -
+crontab -e
+```
+
+Agregar la linea anterior. Para verificar:
+
+```bash
+crontab -l
+```
+
+Para revisar ejecuciones:
+
+```bash
+grep run_etl /var/log/cron | tail
+tail -20 /root/etl.log
+```
+
+## Demo manual con pocos datos
+
+Si durante la exposicion se quiere demostrar el flujo con un solo caso y no con los 150000 registros del Faker, usar estos scripts:
+
+1. Preparar servicios:
+
+```bash
+su -
+/root/preparar_presentacion.sh
+```
+
+2. Limpiar las tablas academicas:
+
+```bash
+/root/demo_limpiar_bases.sh --confirmar
+```
+
+Este comando borra datos de:
+
+- MariaDB: `estudiantes`, `docentes`, `asignaturas`
+- Oracle: `matriculas`, `calificaciones`
+- SQL Server: `reporte_academico`
+
+3. Insertar un caso manual:
+
+```bash
+/root/demo_insertar_caso_manual.sh
+```
+
+Este script crea:
+
+- Un estudiante en MariaDB.
+- Un docente en MariaDB.
+- Una asignatura en MariaDB.
+- Una matricula en Oracle.
+- Una calificacion en Oracle.
+
+4. Ejecutar ETL:
+
+```bash
+/root/run_etl.sh
+```
+
+5. Ver el resultado final en SQL Server:
+
+```bash
+/root/demo_ver_reporte.sh
+```
+
+El resultado esperado es un solo registro en `reporte_academico`, con estudiante, asignatura, docente, nota final y estado.
+
+## Conteos esperados
+
+Despues de ejecutar Faker y ETL, los conteos esperados son:
+
+```text
+MariaDB:
+estudiantes: 5000
+docentes: 300
+asignaturas: 200
+
+Oracle:
+matriculas: 50000
+calificaciones: 150000
+
+SQL Server:
+reporte_academico: 150000
+```
+
+## Consultas de validacion
+
+MariaDB:
+
+```sql
+USE academico_maestros;
+
+SELECT COUNT(*) AS total_estudiantes FROM estudiantes;
+SELECT COUNT(*) AS total_docentes FROM docentes;
+SELECT COUNT(*) AS total_asignaturas FROM asignaturas;
+```
+
+Oracle:
+
+```sql
+SELECT COUNT(*) AS total_matriculas FROM matriculas;
+SELECT COUNT(*) AS total_calificaciones FROM calificaciones;
+```
+
+SQL Server:
+
+```sql
+USE academico_reportes;
+
+SELECT COUNT(*) AS total_reportes FROM reporte_academico;
+```
+
+## Seguridad
+
+- No subir `/root/.env`.
+- No poner contrasenas reales dentro de los scripts.
+- Usar `.env.example` solo como plantilla.
+- Mantener permisos restrictivos para el archivo real:
+
+```bash
+chmod 600 /root/.env
+```
+
+## Estado de prueba
+
+El flujo completo fue probado correctamente:
+
+- Faker cargo datos masivos.
+- Oracle quedo activo con listener y PDB abierta.
+- ETL cargo SQL Server.
+- SQL Server quedo con `150000` registros en `reporte_academico`.
+- `preparar_presentacion.sh` fue probado en modo validacion y dejo todo listo.
